@@ -27,6 +27,14 @@ with ZHA/deCONZ — they just consume `ota-index.json` differently.
 > "separate devices". If nothing is wired to the daughterboard ports, those
 > endpoints simply stay unbound and idle.
 
+### Settings
+
+| Setting | Endpoints | Default | Effect |
+| ------- | --------- | ------- | ------ |
+| `level_with_on_off` | 1 (`controller`), 3 (`ext_encoder`) | `ON` | `ON`: rotating sends level control **Step with On/Off**. Dimming down to the minimum turns the light off, and turning up from off switches it on. `OFF`: plain **Step**, which only changes the brightness of a light that is already on. |
+
+Find it on the device's **Exposes** tab. Each dimmer endpoint has its own value, saved on the device so it survives reboots and OTA updates. It is stored in the manufacturer-specific cluster `0xFC00`, attribute `0x0000` (boolean).
+
 ## Install (zigbee2mqtt users)
 
 1. **Add the external converter.** Download

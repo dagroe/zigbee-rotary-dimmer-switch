@@ -29,6 +29,7 @@
 #include "ota_driver.h"
 #include "relay_driver.h"
 #include "ext_switch.h"
+#include "dimmer_settings.h"
 
 #if defined ZB_ED_ROLE
 #error Define ZB_COORDINATOR_ROLE in idf.py menuconfig to compile light switch source code.
@@ -464,6 +465,13 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id,
                 relay_set_startup_behavior(*(uint8_t *)m->attribute.data.value);
             }
         }
+        /* Coordinator wrote a dimmer setting (EP1 / EP3). */
+        if (m->info.cluster == DIMMER_CONFIG_CLUSTER_ID &&
+            m->attribute.id == DIMMER_CONFIG_ATTR_LEVEL_WITH_ON_OFF_ID &&
+            m->attribute.data.value != NULL) {
+            dimmer_settings_set_level_with_on_off(m->info.dst_endpoint,
+                                                  *(uint8_t *)m->attribute.data.value != 0);
+        }
         return ESP_OK;
     }
     default:
@@ -599,17 +607,26 @@ static void encoder_task(void *pvParameters) {
                     #endif
                 }
             } else {
-                // Button not pressed - send brightness level command
+                // Button not pressed - send brightness level command. "With on/off"
+                // (configurable per endpoint, default on) lets dimming turn the light
+                // off at the bottom and on again from off.
                 esp_zb_zcl_level_step_cmd_t cmd_req;
                 cmd_req.zcl_basic_cmd.src_endpoint = enc->src_endpoint;
                 cmd_req.address_mode = ESP_ZB_APS_ADDR_MODE_DST_ADDR_ENDP_NOT_PRESENT;
                 cmd_req.step_mode = event.state.direction == ROTARY_ENCODER_DIRECTION_CLOCKWISE ? ZCL_STEP_MODE_UP : ZCL_STEP_MODE_DOWN;
                 cmd_req.step_size = 15;
                 cmd_req.transition_time = 1;
-                #ifdef DEBUG_ENABLED
-                ESP_LOGI(TAG, "Send 'level step' command");
-                #endif
-                ZB_SEND_CMD(esp_zb_zcl_level_step_cmd_req(&cmd_req));
+                if (dimmer_settings_level_with_on_off(enc->src_endpoint)) {
+                    #ifdef DEBUG_ENABLED
+                    ESP_LOGI(TAG, "Send 'level step with on/off' command");
+                    #endif
+                    ZB_SEND_CMD(esp_zb_zcl_level_step_with_onoff_cmd_req(&cmd_req));
+                } else {
+                    #ifdef DEBUG_ENABLED
+                    ESP_LOGI(TAG, "Send 'level step' command");
+                    #endif
+                    ZB_SEND_CMD(esp_zb_zcl_level_step_cmd_req(&cmd_req));
+                }
             }
         }
     }
@@ -626,6 +643,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(nvs_flash_init());
     /* NVS is up now: apply the persisted relay power-on behavior. */
     relay_apply_startup();
+    dimmer_settings_load();
     ESP_ERROR_CHECK(esp_zb_platform_config(&config));
 
     // create queue to pass LED state events

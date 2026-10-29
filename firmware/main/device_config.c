@@ -4,6 +4,7 @@
 #include "device_config.h"
 #include "ota_driver.h"
 #include "relay_driver.h"
+#include "dimmer_settings.h"
 #include "version.h"
 
 char modelid[] = { 12, 'E','S','P','_','D','I','M','M','E','R','_','1' };
@@ -11,12 +12,26 @@ char manufname[] = { 14, 'D','G',' ','E','l','e','c','t','r','o','n','i','c','s'
 /* ZCL string ([len][chars...]); filled from FW_VERSION_STRING in configure_device. */
 char sw_build_version[16];
 
+/* Add the manufacturer-specific dimmer settings cluster (server role, so the
+   coordinator can read/write it) to a dimmer endpoint's cluster list. Initial
+   values are the persisted settings; writes are handled in the action handler. */
+static void add_dimmer_config_cluster(esp_zb_cluster_list_t *cluster_list, uint8_t endpoint)
+{
+    uint8_t level_with_on_off = dimmer_settings_level_with_on_off(endpoint) ? 1 : 0;
+    esp_zb_attribute_list_t *config_cluster = esp_zb_zcl_attr_list_create(DIMMER_CONFIG_CLUSTER_ID);
+    esp_zb_custom_cluster_add_custom_attr(config_cluster, DIMMER_CONFIG_ATTR_LEVEL_WITH_ON_OFF_ID,
+                                          ESP_ZB_ZCL_ATTR_TYPE_BOOL, ESP_ZB_ZCL_ATTR_ACCESS_READ_WRITE,
+                                          &level_with_on_off);
+    esp_zb_cluster_list_add_custom_cluster(cluster_list, config_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
+}
+
 /* Build a controller endpoint's cluster list: identify + on/off client, and
    (for a full dimmer) level + color client clusters. These are CLIENT clusters
    because the endpoint *commands* a bound light rather than holding state -- the
    same shape as endpoint 1. Used for the external encoder (EP3, with_level_color
-   = true) and the external wall switch (EP4, on/off only). */
-static esp_zb_cluster_list_t *create_controller_cluster_list(bool with_level_color)
+   = true) and the external wall switch (EP4, on/off only). A full dimmer also
+   gets the dimmer settings cluster for `endpoint`. */
+static esp_zb_cluster_list_t *create_controller_cluster_list(uint8_t endpoint, bool with_level_color)
 {
     esp_zb_identify_cluster_cfg_t identify_cfg = {
         .identify_time = ESP_ZB_ZCL_IDENTIFY_IDENTIFY_TIME_DEFAULT_VALUE,
@@ -44,6 +59,7 @@ static esp_zb_cluster_list_t *create_controller_cluster_list(bool with_level_col
         color_cfg.color_capabilities = ESP_ZB_ZCL_COLOR_CONTROL_COLOR_CAPABILITIES_DEFAULT_VALUE;
         esp_zb_attribute_list_t *color_cluster = esp_zb_color_control_cluster_create(&color_cfg);
         esp_zb_cluster_list_add_color_control_cluster(cluster_list, color_cluster, ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
+        add_dimmer_config_cluster(cluster_list, endpoint);
     }
     return cluster_list;
 }
@@ -121,6 +137,7 @@ void configure_device(void)
     esp_zb_cluster_list_add_on_off_switch_config_cluster(esp_zb_cluster_list, esp_zb_on_off_switch_cluster, ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
     esp_zb_cluster_list_add_level_cluster(esp_zb_cluster_list, esp_zb_level_control_cluster, ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
     esp_zb_cluster_list_add_color_control_cluster(esp_zb_cluster_list, esp_zb_color_control_cluster, ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
+    add_dimmer_config_cluster(esp_zb_cluster_list, HA_ONOFF_SWITCH_ENDPOINT);
 
     /* OTA Upgrade (client) cluster: lets any standard coordinator push firmware. */
     ESP_ERROR_CHECK(ota_add_cluster(esp_zb_cluster_list));
@@ -174,7 +191,7 @@ void configure_device(void)
         .app_device_id = ESP_ZB_HA_ON_OFF_SWITCH_DEVICE_ID,
         .app_device_version = 0,
     };
-    esp_zb_ep_list_add_ep(esp_zb_ep_list, create_controller_cluster_list(true), ext_encoder_endpoint_config);
+    esp_zb_ep_list_add_ep(esp_zb_ep_list, create_controller_cluster_list(HA_EXT_ENCODER_ENDPOINT, true), ext_encoder_endpoint_config);
 
     /* Endpoint 4: external wall switch -- a simple on/off controller. */
     esp_zb_endpoint_config_t ext_switch_endpoint_config = {
@@ -183,7 +200,7 @@ void configure_device(void)
         .app_device_id = ESP_ZB_HA_ON_OFF_SWITCH_DEVICE_ID,
         .app_device_version = 0,
     };
-    esp_zb_ep_list_add_ep(esp_zb_ep_list, create_controller_cluster_list(false), ext_switch_endpoint_config);
+    esp_zb_ep_list_add_ep(esp_zb_ep_list, create_controller_cluster_list(HA_EXT_SWITCH_ENDPOINT, false), ext_switch_endpoint_config);
 
     esp_zb_device_register(esp_zb_ep_list);
 }

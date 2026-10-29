@@ -8,6 +8,7 @@ idf_component_register(
     "rotary_encoder.c"
     "ota_driver.c"
     "relay_driver.c"
+    "dimmer_settings.c"
     REQUIRES log driver nvs_flash esp_timer app_update esp_system esp_partition
     INCLUDE_DIRS "."
 )
