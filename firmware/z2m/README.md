@@ -19,13 +19,21 @@ with ZHA/deCONZ — they just consume `ota-index.json` differently.
 | 1 (`controller`) | on-board encoder/button: sends on/off, level (brightness) and color commands | Bind it to your light(s) via the device's **Bind** tab, or use the emitted commands in automations. |
 | 2 (`relay`) | on/off **output** for the on-board 230V relay | Switch the connected lamp socket directly (e.g. emergency cut-off) from HA/z2m. |
 | 3 (`ext_encoder`) | external encoder daughterboard: a **second dimmer** (on/off, level, color) | Bind it **independently** to a different light/group — so one in-wall module drives two dimmers. Unused if no board is connected. |
-| 4 (`ext_switch`) | external **wall switch**: plain on/off (toggle) controller | Bind it independently to its own light/group. Unused if no switch is connected. |
+| 4 (`ext_switch`) | external **wall switch**: plain on/off (toggle) controller. Push-button or rocker, set by `EXT_SWITCH_MODE` in `main/device_config.h` | Bind it independently to its own light/group. Unused if no switch is connected. |
 
 > Endpoints 3 and 4 are always present. Because each endpoint is bound
 > separately, the external encoder and switch act as independent controllers
 > sharing the one device card — the closest a single Zigbee node gets to
 > "separate devices". If nothing is wired to the daughterboard ports, those
 > endpoints simply stay unbound and idle.
+
+### Settings
+
+| Setting | Endpoints | Default | Effect |
+| ------- | --------- | ------- | ------ |
+| `level_with_on_off` | 1 (`controller`), 3 (`ext_encoder`) | `ON` | `ON`: rotating sends level control **Step with On/Off**. Dimming down to the minimum turns the light off, and turning up from off switches it on. `OFF`: plain **Step**, which only changes the brightness of a light that is already on. |
+
+Find it on the device's **Exposes** tab. Each dimmer endpoint has its own value, saved on the device so it survives reboots and OTA updates. It is stored in the manufacturer-specific cluster `0xFC00`, attribute `0x0000` (boolean).
 
 ## Install (zigbee2mqtt users)
 
